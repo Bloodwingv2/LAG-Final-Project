@@ -137,7 +137,7 @@ function App() {
             <h1 className="text-sm font-bold tracking-wide uppercase text-zinc-300">
               Finance Agent
             </h1>
-            <p className="text-[10px] text-zinc-500 uppercase tracking-wider">v1.1.0</p>
+            <p className="text-[10px] text-zinc-500 uppercase tracking-wider">v1.0</p>
           </div>
         </div>
 
@@ -216,7 +216,7 @@ function App() {
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-4 md:px-0 scrollbar-thin flex flex-col items-center">
+        <div className="flex-1 overflow-y-auto p-3 md:px-0 scrollbar-thin flex flex-col items-center mr-10">
 
           <div className="w-full max-w-3xl flex-1 py-8 px-4 space-y-6">
             {messages.map((msg, index) => (
@@ -233,8 +233,8 @@ function App() {
 
                 <div
                   className={`max-w-[85%] md:max-w-[75%] px-5 py-3 rounded-2xl ${msg.role === 'user'
-                      ? 'bg-zinc-100 text-zinc-950 rounded-br-sm font-medium shadow-sm'
-                      : 'text-zinc-300 border border-zinc-800/50 rounded-bl-sm' // Removed bg-zinc-900 for cleaner look
+                    ? 'bg-zinc-100 text-zinc-950 rounded-br-sm font-medium shadow-sm'
+                    : 'text-zinc-300 border border-zinc-800/50 rounded-bl-sm' // Removed bg-zinc-900 for cleaner look
                     }`}
                 >
                   <div className="prose prose-invert prose-sm leading-relaxed whitespace-pre-wrap">
@@ -280,8 +280,9 @@ function App() {
             </button>
           </div>
           <p className="text-center text-zinc-600/50 text-[10px] mt-3 uppercase tracking-widest font-medium">
-            AI Financial Assistant
+            Finance Tracker Agent Made by <span className="italic text-blue-100"> Mirang Bhandari </span>
           </p>
+          {/* <p className="italic text-center text-zinc-600/50 text-[10px] mt-3 uppercase tracking-widest font-medium">Made by Mirang Bhandari</p> */}
         </div>
       </div>
     </div>
