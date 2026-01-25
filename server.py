@@ -63,33 +63,15 @@ async def chat(request: ChatRequest):
     
     # Get AI response
     try:
-        response_text = ai_agent.chat(user_input, context)
+        # The new agent returns a dict with 'response' and 'action_taken'
+        result = ai_agent.chat(user_input)
+        response_text = result["response"]
+        action_result = result["action_taken"]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
-    # Check for actions
-    transaction = ai_agent.extract_transaction(response_text)
-    action_result = None
-    
-    if transaction:
-        try:
-            db.add_transaction(
-                amount=transaction['amount'],
-                category=transaction['category'],
-                transaction_type=transaction['type'],
-                description=transaction['description']
-            )
-            action_result = transaction
-        except Exception as e:
-            print(f"Error adding transaction: {e}")
-            # We don't fail the request, just note it in logs usually, 
-            # but user might want to know. For now let's assume success if no exception.
-
-    # Clean response (remove the JSON block if present to avoid double showing)
-    clean_response = response_text.split('```json')[0].strip()
-    
     return {
-        "response": clean_response,
+        "response": response_text,
         "action_taken": action_result
     }
 
