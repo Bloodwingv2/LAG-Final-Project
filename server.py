@@ -1,9 +1,11 @@
 from fastapi import FastAPI, HTTPException, Body
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 import uvicorn
 import os
+import json
 from dotenv import load_dotenv
 
 # Import our existing classes
@@ -37,10 +39,6 @@ except Exception as e:
 class ChatRequest(BaseModel):
     message: str
 
-class ChatResponse(BaseModel):
-    response: str
-    action_taken: Optional[Dict] = None
-
 @app.on_event("shutdown")
 def shutdown_event():
     db.close()
@@ -52,28 +50,14 @@ async def chat(request: ChatRequest):
     
     user_input = request.message
     
-    # Get context
-    balance = db.get_balance()
-    recent_txns = db.get_transactions(limit=5)
-    
-    context = {
-        "balance": balance,
-        "recent_transactions": recent_txns
-    }
-    
-    # Get AI response
-    try:
-        # The new agent returns a dict with 'response' and 'action_taken'
-        result = ai_agent.chat(user_input)
-        response_text = result["response"]
-        action_result = result["action_taken"]
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    
-    return {
-        "response": response_text,
-        "action_taken": action_result
-    }
+    async def event_generator():
+        try:
+            async for event in ai_agent.stream_chat(user_input):
+                yield json.dumps(event) + "\n"
+        except Exception as e:
+            yield json.dumps({"type": "message", "text": f"Error: {str(e)}"}) + "\n"
+
+    return StreamingResponse(event_generator(), media_type="application/x-ndjson")
 
 @app.get("/api/balance")
 async def get_balance():

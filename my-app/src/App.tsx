@@ -82,14 +82,7 @@ function App() {
     setInput('');
     setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
     setIsLoading(true);
-    setLoadingText('Processing...');
-
-    // Simulate "steps" in thinking for realism if functionality is fast, 
-    // or just show changing text.
-    const textInterval = setInterval(() => {
-      const texts = ['Analyzing...', 'Checking database...', 'Computing...', 'Thinking...'];
-      setLoadingText(texts[Math.floor(Math.random() * texts.length)]);
-    }, 1500);
+    setLoadingText('Connecting to Agent...');
 
     try {
       const response = await fetch('http://localhost:8000/api/chat', {
@@ -100,19 +93,56 @@ function App() {
         body: JSON.stringify({ message: userMessage }),
       });
 
-      const data = await response.json();
+      if (!response.body) throw new Error('ReadableStream not yet supported in this browser.');
 
-      clearInterval(textInterval);
-      setMessages(prev => [...prev, { role: 'assistant', content: data.response }]);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let assistantMessage = '';
+      let isFirstChunk = true;
 
-      if (data.action_taken) {
-        setLoadingText('Updating records...');
-        await fetchData();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        // Split by newlines as we are sending NDJSON
+        const lines = chunk.split('\n').filter(line => line.trim() !== '');
+
+        for (const line of lines) {
+          try {
+            const event = JSON.parse(line);
+
+            if (event.type === 'status') {
+              setLoadingText(event.text);
+            } else if (event.type === 'message') {
+              assistantMessage = event.text; // For non-streaming text (Wait, we are getting full text content updates or chunks? 
+              // LangGraph graph.stream(stream_mode="updates") usually returns the full node output for that step.
+              // So event.text is likely the *full* response text so far or the final one.
+              // Let's assume it replaces the content.
+
+              if (isFirstChunk) {
+                setMessages(prev => [...prev, { role: 'assistant', content: assistantMessage }]);
+                isFirstChunk = false;
+              } else {
+                setMessages(prev => {
+                  const newHistory = [...prev];
+                  newHistory[newHistory.length - 1] = { role: 'assistant', content: assistantMessage };
+                  return newHistory;
+                });
+              }
+            } else if (event.type === 'action') {
+              setLoadingText('Updating Records...');
+              await fetchData(); // Trigger refresh
+            }
+          } catch (e) {
+            console.error('Error parsing JSON chunk', e);
+          }
+        }
       }
+
     } catch (error) {
       console.error('Error sending message:', error);
-      clearInterval(textInterval);
-      setMessages(prev => [...prev, { role: 'assistant', content: 'System Error: Unable to process request.' }]);
+      setMessages(prev => [...prev, { role: 'assistant', content: 'System Error: Connection lost.' }]);
     } finally {
       setIsLoading(false);
     }
@@ -137,7 +167,7 @@ function App() {
             <h1 className="text-sm font-bold tracking-wide uppercase text-zinc-300">
               Finance Agent
             </h1>
-            <p className="text-[10px] text-zinc-500 uppercase tracking-wider">v1.0</p>
+            <p className="text-[10px] text-zinc-500 uppercase tracking-wider">v1.2-Agentic</p>
           </div>
         </div>
 
@@ -216,7 +246,7 @@ function App() {
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-3 md:px-0 scrollbar-thin flex flex-col items-center mr-10">
+        <div className="flex-1 overflow-y-auto p-3 md:px-0 scrollbar-thin flex flex-col items-center mr-10 relative">
 
           <div className="w-full max-w-3xl flex-1 py-8 px-4 space-y-6">
             {messages.map((msg, index) => (
@@ -234,7 +264,7 @@ function App() {
                 <div
                   className={`max-w-[85%] md:max-w-[75%] px-5 py-3 rounded-2xl ${msg.role === 'user'
                     ? 'bg-zinc-100 text-zinc-950 rounded-br-sm font-medium shadow-sm'
-                    : 'text-zinc-300 border border-zinc-800/50 rounded-bl-sm' // Removed bg-zinc-900 for cleaner look
+                    : 'text-zinc-300 border border-zinc-800/50 rounded-bl-sm'
                     }`}
                 >
                   <div className="prose prose-invert prose-sm leading-relaxed whitespace-pre-wrap">
@@ -282,7 +312,6 @@ function App() {
           <p className="text-center text-zinc-600/50 text-[10px] mt-3 uppercase tracking-widest font-medium">
             Finance Tracker Agent Made by <span className="italic text-blue-100"> Mirang Bhandari </span>
           </p>
-          {/* <p className="italic text-center text-zinc-600/50 text-[10px] mt-3 uppercase tracking-widest font-medium">Made by Mirang Bhandari</p> */}
         </div>
       </div>
     </div>

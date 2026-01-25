@@ -1,7 +1,8 @@
 import os
+import json
 from typing import Annotated, Literal, TypedDict
 from langchain_groq import ChatGroq
-from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage
+from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage, AIMessage, ToolMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -78,51 +79,66 @@ class FinanceAIAgent:
     
     def chat(self, user_message: str, thread_id: str = "default_thread") -> dict:
         """
-        Process a message through the LangGraph agent.
-        
-        Args:
-            user_message: The user's input.
-            thread_id: Unique ID for the conversation thread.
-            
-        Returns:
-            Dictionary containing the 'response' text and any 'action' metadata 
-            (though distinct action metadata is less relevant in pure agent mode, 
-            we return the final text).
+        Process a message through the LangGraph agent (Non-streaming).
         """
-        
         config = {"configurable": {"thread_id": thread_id}}
-        
-        # Stream or invoke. We use invoke for simplicity here.
-        # We pass the user message as a HumanMessage
         final_state = self.graph.invoke(
             {"messages": [HumanMessage(content=user_message)]},
             config=config
         )
-        
-        # Extract the last message content
         last_message = final_state["messages"][-1]
         response_text = last_message.content
-        
         return {
             "response": response_text,
-            # In basic LangGraph, we don't explicitly extract "actions" for the frontend 
-            # unless we parse tool calls from history. The Agent confirms actions in text.
-            # We can leave action_taken as None or implement parsing if the frontend *needs* it to trigger updates.
-            # Given the frontend calls for data refresh separately on action_taken, let's heuristic check.
             "action_taken": self._check_for_updates(final_state["messages"])
         }
 
+    async def stream_chat(self, user_message: str, thread_id: str = "default_thread"):
+        """
+        Stream events from the LangGraph agent.
+        Yields dictionaries like: {"type": "status", "text": "..."} or {"type": "message", "text": "..."}
+        """
+        config = {"configurable": {"thread_id": thread_id}}
+        
+        inputs = {"messages": [HumanMessage(content=user_message)]}
+        
+        # We iterate over the stream of updates
+        async for event in self.graph.astream(inputs, config=config, stream_mode="updates"):
+            for node, values in event.items():
+                if node == "agent":
+                    # Agent finished, check for tool calls
+                    last_msg = values["messages"][-1]
+                    if isinstance(last_msg, AIMessage) and last_msg.tool_calls:
+                         for tool_call in last_msg.tool_calls:
+                             tool_name = tool_call["name"]
+                             yield {"type": "status", "text": f"Calling tool: {tool_name}..."}
+                    elif isinstance(last_msg, AIMessage):
+                        # Final response (presumably, or intermediate text)
+                        yield {"type": "message", "text": last_msg.content}
+                        
+                        # Check for implicit actions in passing
+                        # Ideally we check the whole history at end, but we can't easily do that in stream updates
+                        # efficiently without keeping state.
+                        # For simplicity, if we get a final message, we assume done?
+                        pass
+
+                elif node == "tools":
+                    # Tools finished executing
+                     yield {"type": "status", "text": "Processing tool output..."}
+                     
+                     # We can inspect the tool outputs here too if we want
+                     messages = values["messages"]
+                     for msg in messages:
+                         if isinstance(msg, ToolMessage):
+                             if "Transaction ID" in str(msg.content):
+                                 yield {"type": "action", "data": {"type": "transaction_added"}}
+
     def _check_for_updates(self, messages: list[BaseMessage]):
         """Check if any tool calls were made in the last turn that imply a data update."""
-        # Look backwards from the end
-        # If we see a ToolMessage acting on 'add_transaction', we return True/Metadata
         for msg in reversed(messages):
             if msg.type == "tool":
-                 # ToolMessage usually has a name or we check the preceding AI message tool_calls
-                 # LangChain ToolMessage doesn't always have 'name' easily strictly accessible without tracking the call ID.
-                 # Simpler heuristic: Check if 'Transaction ID' is in the tool output content.
                  if "Transaction ID" in str(msg.content):
                      return {"type": "transaction_added"} 
             if msg.type == "human":
-                break # Stop checking once we hit the user's input
+                break
         return None
